@@ -14,11 +14,14 @@ and phased build plan live in the approved plan doc:
 ## Status
 Phases 0–2 complete. Phase 3 (Manager Portal) is in progress — magic-link/password login,
 keeper selection, commissioner overrides, and injury exemption claims (both commissioner- and
-manager-filed) are built. Phase 4 (Yahoo OAuth + draft import): **Yahoo OAuth connection is now
-live and working** (as of 2026-11-16 — see the dated resolution note below for the full story).
-`yahoo-draft-import` is still **blocked** on a separate, Yahoo-side 403 when reading actual
-league data (teams/draftresults) — see the 2026-11-16 note further down for details; this is a
-distinct problem from the OAuth connection itself, which works fine.
+manager-filed) are built. Phase 4 (Yahoo OAuth + draft import): **fully working end-to-end as of
+2026-11-23** — OAuth connection, and now the actual draft-data read/parse too. See the dated
+resolution notes below for the full story (the 403 was Yahoo-side provisioning delay, now
+resolved; a real parsing bug in `findRecordsWithKeys` for the "teams" shape was also found and
+fixed). Next: run the commit=true write path for real, and build out the team-mapping/player-
+resolution reconciliation UI flow for the Yahoo Import tab (136 of 160 picks in the first real
+test came back unresolved — expected, since most of this year's draftees aren't in our `players`
+table yet from the historical 2017-2024 seed).
 
 **Yahoo provisioning progress (as of 2026-09-15):**
 1. ✅ Signed the DocuSign "Personal Use - API Access and Use Agreement."
@@ -209,6 +212,35 @@ claim). The same may be true here — token issuance works, but actual Fantasy d
 further activation on Yahoo's end. **Next step**: either wait and retry (Yahoo-side propagation
 delay, as happened before) or contact Yahoo's Fantasy API team again with this specific 403 and
 both endpoint shapes tried, referencing App ID `ODRxsY17`.
+
+**RESOLVED 2026-11-23 — the 403 was exactly that propagation delay, and a real parsing bug was
+found and fixed too.** Re-tested a week later using a temporary `diagnostic` request field added
+to `yahoo-draft-import` (lets a request body pass an arbitrary Yahoo API path straight through,
+bypassing the normal import flow — removed again once done). `/league/{key}/settings`,
+`/standings`, `/metadata`, `/teams`, and `/draftresults` all now return 200 via the plain direct
+path — no nesting workaround needed after all; the 403 really was Yahoo-side provisioning still
+catching up, not a URL-shape issue. (`/transactions` still 403s, but nothing in this codebase
+calls it.) Reverted `yahoo-draft-import`'s `leaguePrefix` back to the simple `/league/{key}` form.
+
+With the 403 gone, the real import ran end-to-end but `teams` parsed as an empty array while
+`picks` parsed correctly (160 picks, matching a 10-team/16-round draft). Root cause: Yahoo's
+per-team JSON (`team[0]`) isn't one flat object — it's an array of mostly single-key objects, one
+per attribute (`[{team_key:...}, {name:...}, {team_logos:[...]}, {managers:[...]}, ...]`), mixed
+with a few sub-collection arrays (team_logos, managers). `findRecordsWithKeys` in
+`_shared/yahoo.ts` only matched a required-keys set against one node's own keys, so it never saw
+`team_key` and `name` together. **Fixed**: when visiting an array, filter to just the plain
+(non-array) object elements, merge those into one object, and test the required keys against
+*that* merged view too (first attempt wrongly required *every* array element to be a plain
+object, which failed because of the sub-collection arrays mixed in — fixing that to a filter
+instead of an `every` check was the actual fix). Draft picks and player metadata needed no changes
+— they already arrive as flat objects.
+
+Confirmed with the real 2026 league (`470.l.537265`): `teams` now correctly returns all 10 teams,
+`picks` returns 160 with 24/160 pre-resolved by name/Yahoo-ID match against the existing `players`
+table and 136 flagged unresolved (expected — most of this year's draftees were never in the
+2017-2024 historical seed). **The full read/parse path is confirmed working against live data.**
+Not yet attempted: the `commit=true` write path (needs the team-mapping + player-resolution UI
+flow in `YahooImportPanel.tsx` actually exercised for real, not just the preview).
 
 ## Standing workflow (established by prior sessions — follow this exactly)
 After any code change:
@@ -419,11 +451,18 @@ CLAUDE.md note for anything non-trivial — the same standard already followed f
 historical-season seeding.
 
 ## Recent work (most recent first)
-- **Yahoo OAuth connection now live**, but `yahoo-draft-import` itself is blocked on a separate
-  Yahoo-side 403 reading league data (see the dated 2026-11-16 notes in Status above): fixed the
-  same uncaught-exception bug in `yahoo-draft-import` as `yahoo-oauth-exchange` had, tried both
-  the direct `/league/{key}/...` and nested `/users;use_login=1/...` endpoint shapes, both hit an
-  identical "not authorized" 403 from Yahoo — isolated to Yahoo's side, not our code.
+- **Yahoo draft import fully working end-to-end against live 2026 league data** (see the
+  2026-11-23 resolution note in Status above): the 403 from a week prior turned out to be Yahoo-
+  side provisioning delay, not a code or URL-shape issue — it cleared on its own. Found and fixed
+  a real parsing bug in `findRecordsWithKeys` (`_shared/yahoo.ts`): Yahoo splits a team's
+  attributes across sibling single-key objects mixed with sub-collection arrays, so the "require
+  every element to be a plain object" merge check never fired — fixed to filter-then-merge
+  instead. Confirmed: 10 teams and 160 picks parse correctly from the real league.
+- **Yahoo OAuth connection live, `yahoo-draft-import` blocked on a 403** (2026-11-16, since
+  resolved above): fixed the same uncaught-exception bug in `yahoo-draft-import` as
+  `yahoo-oauth-exchange` had, tried both the direct `/league/{key}/...` and nested
+  `/users;use_login=1/...` endpoint shapes, both hit an identical "not authorized" 403 from Yahoo
+  at the time — isolated to Yahoo's side, not our code.
 - New Yahoo Developer app, credential propagation, a `yahoo-oauth-exchange`
   crash fix, and the real root cause — migration `0006` had never been applied to the live DB.
 - Verified Joe Burrow's 2025 `games_missed_injury` value (see the dated note above) and backfilled
@@ -467,9 +506,9 @@ historical-season seeding.
 - Dropped consolation-champion UI from scope (display-only, not needed).
 
 ## Open/next
-Yahoo OAuth connection is live (see Status), but `yahoo-draft-import` is blocked on a Yahoo-side
-403 reading league data — see the 2026-11-16 note in Status for the full diagnosis (not a code
-bug; both direct and nested endpoint shapes hit the identical error). Next: wait and retry, or
-follow up with Yahoo's Fantasy API team again (App ID `ODRxsY17`). Once that's unblocked, still
-expect to adjust `findRecordsWithKeys`/`findFirstValue` field lookups in `_shared/yahoo.ts` since
-the JSON-shape parsing there has still never been exercised against a real response.
+Yahoo OAuth connection and `yahoo-draft-import`'s read/parse path are both confirmed working
+end-to-end against the real 2026 league (see the 2026-11-23 resolution note in Status). Next:
+exercise the `commit=true` write path for real — click through `YahooImportPanel.tsx`'s team-
+mapping and player-resolution UI with the live preview data (10 teams, 160 picks, 136 of which
+need a manual player resolution since most of this year's draftees aren't in the `players` table
+yet) and confirm `draft_picks`/`keeper_lineage` rows actually get written correctly.

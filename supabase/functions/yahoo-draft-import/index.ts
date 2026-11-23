@@ -8,11 +8,10 @@
 //     `player_resolutions` (Yahoo player_key -> an existing player_id, or
 //     instructions to create a new player row), then performs the actual writes.
 //
-// NOTE on Yahoo's JSON shape: the parsing here (findRecordsWithKeys/findFirstValue)
-// is written defensively against Yahoo's documented XML-derived JSON format, since
-// this was built before API access was approved and could not be tested against a
-// live league. Smoke-test against a real draft the first time this runs for real,
-// and adjust the field lookups in this file if Yahoo's actual shape differs.
+// NOTE on Yahoo's JSON shape: confirmed against a live league (2026-11-23) — see
+// findRecordsWithKeys in _shared/yahoo.ts for the one shape quirk that needed a fix
+// (team attributes split across sibling single-key objects rather than one flat
+// object). Picks and player metadata parsed correctly without changes.
 import {
   corsHeaders,
   findFirstValue,
@@ -92,12 +91,7 @@ Deno.serve(async (req) => {
   }
 
   async function handleImport(): Promise<Response> {
-  // Nested under /users;use_login=1/... rather than /league/{key}/... directly —
-  // Yahoo's API rejects direct /league/{key}/... reads for a private league with a
-  // generic 403 "This application is not authorized to perform this action." even
-  // with fspt-r scope; the nested path (scoped to the authenticated user's own
-  // leagues) is the documented workaround for this well-known API quirk.
-  const leaguePrefix = `/users;use_login=1/games;game_keys=nfl/leagues;league_keys=${yahoo_league_key}`;
+  const leaguePrefix = `/league/${yahoo_league_key}`;
 
   // 1. Teams (for the team-mapping step of reconciliation).
   const teamsRaw = await yahooGet(accessToken, `${leaguePrefix}/teams`);

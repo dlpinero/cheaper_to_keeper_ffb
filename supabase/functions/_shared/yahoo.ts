@@ -115,14 +115,28 @@ export async function yahooGet(accessToken: string, path: string): Promise<unkno
  * relying on fixed indices (which breaks the moment Yahoo includes/omits an
  * optional field), this walks the whole tree and collects every object that has
  * ALL of the given keys — that's "one record" in Yahoo's collection.
- * NOTE: shape is based on Yahoo's documented/community-reverse-engineered format,
- * not verified against a live call (no API access yet at time of writing) —
- * expect to adjust this once real responses are available.
+ * Confirmed against a live league (2026-11-23): a team's attributes aren't one
+ * flat object — `team[0]` is an array of single-key objects, one per attribute
+ * (`[{team_key:...}, {name:...}, {team_logos:[...]}, {managers:[...]}, ...]`),
+ * so matching on a single node's own keys alone misses it. The array mixes plain
+ * attribute objects with sub-collection arrays (team_logos, managers, etc.), so
+ * requiring every element to be a plain object (tried first, wrongly) never
+ * merges anything — only filter to the plain-object elements and merge those,
+ * then still recurse into every element individually. Covers both this
+ * split-attribute shape and any record that already arrives as one flat object
+ * (e.g. draft picks, confirmed working).
  */
 export function findRecordsWithKeys(node: unknown, keys: string[]): Record<string, unknown>[] {
   const results: Record<string, unknown>[] = [];
   function visit(n: unknown) {
     if (Array.isArray(n)) {
+      const plainObjectItems = n.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
+      if (plainObjectItems.length > 0) {
+        const merged = Object.assign({}, ...(plainObjectItems as Record<string, unknown>[]));
+        if (keys.every((k) => k in merged)) {
+          results.push(merged);
+        }
+      }
       for (const item of n) visit(item);
       return;
     }
