@@ -114,22 +114,28 @@ Deno.serve(async (req) => {
     (p) => p.player_key,
   );
 
-  // 3. Player metadata for every drafted player, batched into one call.
+  // 3. Player metadata for every drafted player. Yahoo silently caps a batched
+  // player_keys request at 25 players — confirmed against a live 160-pick draft
+  // (2026-11-23): a single unchunked request only returned metadata for the first
+  // 25, leaving the other 135 picks as "(unknown player)". Chunk into groups of 25.
   const playerKeys = picks.map((p) => p.player_key);
-  const playersRaw = playerKeys.length
-    ? await yahooGet(accessToken, `${leaguePrefix}/players;player_keys=${playerKeys.join(',')}`)
-    : null;
-  const playerRecords = playersRaw ? findRecordsWithKeys(playersRaw, ['player_key', 'name']) : [];
   const playerMetaByKey = new Map<string, YahooPlayerMeta>();
-  for (const rec of playerRecords) {
-    const key = String(rec.player_key);
-    const fullName = String(findFirstValue(rec.name, 'full') ?? findFirstValue(rec, 'full') ?? '');
-    playerMetaByKey.set(key, {
-      player_key: key,
-      full_name: fullName,
-      nfl_team: (findFirstValue(rec, 'editorial_team_abbr') as string) ?? null,
-      position: (findFirstValue(rec, 'display_position') as string) ?? null,
-    });
+  const chunkSize = 25;
+  for (let i = 0; i < playerKeys.length; i += chunkSize) {
+    const chunk = playerKeys.slice(i, i + chunkSize);
+    if (chunk.length === 0) continue;
+    const playersRaw = await yahooGet(accessToken, `${leaguePrefix}/players;player_keys=${chunk.join(',')}`);
+    const playerRecords = findRecordsWithKeys(playersRaw, ['player_key', 'name']);
+    for (const rec of playerRecords) {
+      const key = String(rec.player_key);
+      const fullName = String(findFirstValue(rec.name, 'full') ?? findFirstValue(rec, 'full') ?? '');
+      playerMetaByKey.set(key, {
+        player_key: key,
+        full_name: fullName,
+        nfl_team: (findFirstValue(rec, 'editorial_team_abbr') as string) ?? null,
+        position: (findFirstValue(rec, 'display_position') as string) ?? null,
+      });
+    }
   }
 
   // 4. Match each drafted player against our `players` table: by external Yahoo ID

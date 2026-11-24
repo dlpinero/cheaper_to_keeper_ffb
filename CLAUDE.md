@@ -14,14 +14,14 @@ and phased build plan live in the approved plan doc:
 ## Status
 Phases 0–2 complete. Phase 3 (Manager Portal) is in progress — magic-link/password login,
 keeper selection, commissioner overrides, and injury exemption claims (both commissioner- and
-manager-filed) are built. Phase 4 (Yahoo OAuth + draft import): **fully working end-to-end as of
-2026-11-23** — OAuth connection, and now the actual draft-data read/parse too. See the dated
-resolution notes below for the full story (the 403 was Yahoo-side provisioning delay, now
-resolved; a real parsing bug in `findRecordsWithKeys` for the "teams" shape was also found and
-fixed). Next: run the commit=true write path for real, and build out the team-mapping/player-
-resolution reconciliation UI flow for the Yahoo Import tab (136 of 160 picks in the first real
-test came back unresolved — expected, since most of this year's draftees aren't in our `players`
-table yet from the historical 2017-2024 seed).
+manager-filed) are built. **Phase 4 (Yahoo OAuth + draft import) is DONE as of 2026-11-23** — the
+real 2026 draft (160 picks, 10 teams) is committed and live in production. See the dated
+resolution notes below for the full story: the 403 was Yahoo-side provisioning delay (resolved on
+its own); a team-parsing bug and a 25-player Yahoo API batch-size cap were both found and fixed
+via live testing; 2026 `manager_seasons` rows didn't exist yet and were created through the
+Managers tab's own franchise-linking flow (not raw inserts) so keeper history stays attached
+correctly. 18 new players were created (2025 NFL rookies + a few never-before-drafted veterans)
+with zero duplicate risk (confirmed via fuzzy name-matching before committing).
 
 **Yahoo provisioning progress (as of 2026-09-15):**
 1. ✅ Signed the DocuSign "Personal Use - API Access and Use Agreement."
@@ -239,8 +239,31 @@ Confirmed with the real 2026 league (`470.l.537265`): `teams` now correctly retu
 `picks` returns 160 with 24/160 pre-resolved by name/Yahoo-ID match against the existing `players`
 table and 136 flagged unresolved (expected — most of this year's draftees were never in the
 2017-2024 historical seed). **The full read/parse path is confirmed working against live data.**
-Not yet attempted: the `commit=true` write path (needs the team-mapping + player-resolution UI
-flow in `YahooImportPanel.tsx` actually exercised for real, not just the preview).
+
+**COMMITTED 2026-11-23 — the real 2026 draft is live in production.** Two more things needed
+before the actual write:
+1. **A second real bug**: 136/160 unresolved turned out mostly wrong — Yahoo silently caps a
+   batched `players;player_keys=...` request at 25 players. Requesting all 160 player keys in one
+   call only returned metadata for the first 25; the other 135 came back as `"(unknown player)"`
+   with null position/team, which is why so many looked unresolved. **Fixed**: chunk the
+   `player_keys` list into groups of 25 in `yahoo-draft-import/index.ts`. After the fix: 142/160
+   pre-resolved, only 18 genuinely unresolved (new players never drafted in any season
+   2017-2025 — confirmed by checking `players` table size, 500 rows spanning every prior season).
+2. **2026 had no `manager_seasons` rows at all yet** (this app's manager/team roster for a new
+   season isn't auto-created). Created them via the Managers tab's own "Add to season" flow (not
+   raw inserts) specifically so each manager's existing `franchise_id` carries over unchanged —
+   verified directly against the DB that all 10 managers' 2026 `franchise_id` exactly matches
+   their 2025 value, so keeper history stays correctly linked. 5 of 10 Yahoo team names matched
+   2025 exactly; the other 5 had renamed and needed the user to confirm which 2026 name belonged
+   to which returning manager (team names change every year in this league; no way to infer this
+   from data alone).
+
+Final commit: all 160 picks imported with zero errors, 18 new player rows created (recognizable
+2025 NFL rookies + a few never-before-drafted veterans — zero fuzzy-match collisions against the
+existing 500-player table, so no duplicate risk), `draft_picks` and `keeper_lineage` both show
+exactly 160 rows for the 2026 season, and the Draft Picks tab renders the full 16-round snake
+draft correctly (verified visually). Yahoo integration — OAuth, read, parse, and write — is now
+fully proven end-to-end against real data, not just a preview.
 
 ## Standing workflow (established by prior sessions — follow this exactly)
 After any code change:
@@ -451,9 +474,16 @@ CLAUDE.md note for anything non-trivial — the same standard already followed f
 historical-season seeding.
 
 ## Recent work (most recent first)
-- **Yahoo draft import fully working end-to-end against live 2026 league data** (see the
-  2026-11-23 resolution note in Status above): the 403 from a week prior turned out to be Yahoo-
-  side provisioning delay, not a code or URL-shape issue — it cleared on its own. Found and fixed
+- **The real 2026 draft is committed and live** (see the 2026-11-23 "COMMITTED" note in Status
+  above): fixed a second real bug (Yahoo caps batched player-metadata requests at 25, found by
+  noticing 136/160 picks wrongly showed "(unknown player)" — chunking the request fixed it, leaving
+  only 18 genuinely-new players). Created 2026 `manager_seasons` via the Managers tab's own
+  franchise-linking flow (not raw inserts), with the user resolving which of 5 renamed Yahoo teams
+  belonged to which returning manager. Committed all 160 picks, 18 new players, 160 keeper_lineage
+  rows — zero errors, verified both via the API and visually in the Draft Picks tab.
+- **Yahoo draft import working end-to-end against live 2026 league data (read/parse only)**
+  (2026-11-23, earlier same day): the 403 from a week prior turned out to be Yahoo-side
+  provisioning delay, not a code or URL-shape issue — it cleared on its own. Found and fixed
   a real parsing bug in `findRecordsWithKeys` (`_shared/yahoo.ts`): Yahoo splits a team's
   attributes across sibling single-key objects mixed with sub-collection arrays, so the "require
   every element to be a plain object" merge check never fired — fixed to filter-then-merge
@@ -506,9 +536,9 @@ historical-season seeding.
 - Dropped consolation-champion UI from scope (display-only, not needed).
 
 ## Open/next
-Yahoo OAuth connection and `yahoo-draft-import`'s read/parse path are both confirmed working
-end-to-end against the real 2026 league (see the 2026-11-23 resolution note in Status). Next:
-exercise the `commit=true` write path for real — click through `YahooImportPanel.tsx`'s team-
-mapping and player-resolution UI with the live preview data (10 teams, 160 picks, 136 of which
-need a manual player resolution since most of this year's draftees aren't in the `players` table
-yet) and confirm `draft_picks`/`keeper_lineage` rows actually get written correctly.
+Yahoo integration (Phase 4) is done — OAuth, read, parse, and the real 2026 draft write are all
+confirmed working against live data (see the 2026-11-23 "COMMITTED" note in Status). The 2026
+season is still in `setup` status on the Seasons tab (the import doesn't auto-advance it) —
+advance it to `draft_complete` whenever appropriate. Otherwise no known open items for Yahoo
+import; next natural work is whatever Phase 3 (Manager Portal) still needs, or using the app
+normally through the 2026 season (injury claims, keeper selection, etc.) now that the draft is in.
