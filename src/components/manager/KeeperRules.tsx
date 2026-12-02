@@ -36,7 +36,7 @@ export function KeeperRules() {
           eligible.</strong>
         </li>
         <li>
-          <strong>Undrafted players:</strong> if you kept a player who went undrafted, next year's
+          <strong>Undrafted players:</strong> any eligible player who went undrafted, next year's
           keeper slot is 2 rounds lower than their projected average draft position (ADP) (e.g. an
           ADP of round 2 slots them at round 4).
         </li>
