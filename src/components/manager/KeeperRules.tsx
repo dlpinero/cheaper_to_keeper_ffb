@@ -32,7 +32,8 @@ export function KeeperRules() {
           </ul>
         </li>
         <li>
-          A player drafted in round 1, 2, or 3 needs the injury exemption to be keeper eligible.
+          <strong>A player drafted in round 1, 2, or 3 needs the injury exemption to be keeper
+          eligible.</strong>
         </li>
         <li>
           <strong>Undrafted players:</strong> if you kept a player who went undrafted, next year's
