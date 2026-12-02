@@ -454,6 +454,35 @@ direct query (2025 now shows 22/22 keeper_picks/kept_lineage, matching the 2024 
 visually in the Draft Picks tab (all 22 show "Yes" in the KEEPER? column). If 2017-2024 are ever
 re-verified, this DOM-marker method should be preferred over the double-space heuristic.
 
+**2026 keeper history was also missing the same way, fixed the same way (2026-12-02).** User asked
+why 2026 keeper history didn't show the keepers they'd selected. Root cause: the K-badge
+import step never got applied/verified for 2026's own import run (all 160 `draft_picks` had
+`is_keeper_pick = false`, all 160 `keeper_lineage` rows had `origin = 'drafted'`) — this is the
+exact same gap as 2025's, just never caught because 2026 wasn't "final" yet when it was imported.
+Also surfaced along the way: the in-app Keeper Selection portal (`KeeperPortal.tsx`) and Keeper
+History (`KeeperHistory.tsx`) are two fully disconnected systems — finalizing a selection only
+flips `keeper_selections.status`, it never writes `draft_picks`/`keeper_lineage`. Keeper History
+is sourced entirely from the live Yahoo draft import, so it reflects what actually got kept on
+draft day, not what was planned earlier in the portal (these can differ, and for this franchise
+they did — the fix below made them match again).
+Re-pulled `https://football.fantasysports.yahoo.com/2026/f1/537265/draftresults` live and found 22
+keeper badges the same way as 2025. One wrinkle this time: `draft_picks.pick_in_round` for 2026
+isn't reset per round — it's `(round - 1) * 10 + <position within round>` (i.e. it behaves like a
+second overall-pick column) — so matching Yahoo's own per-round `1.`/`2.`/... labels required that
+conversion before joining; matching directly on Yahoo's raw displayed number against the DB column
+silently returned zero matches at first. After the conversion, all 22 matched their `draft_picks`
+row by `(round, pick_in_round)` with 0 name/team mismatches and 0 already flagged. Updated
+`is_keeper_pick = true` on those 22 rows and `origin` on the corresponding `keeper_lineage` rows
+(`kept_injury_exempt` for round ≤3, `kept_normal` otherwise) via direct REST `PATCH` calls using the
+commissioner's own authenticated session (RLS allowed it directly, no service-role needed). Verified
+via direct query: 22/22 `is_keeper_pick`/non-`'drafted'` `origin` rows now present, including the
+user's own team ("Conceding4Carr") correctly showing Zay Flowers (R5) and Quinshon Judkins (R13) as
+keepers — the exact pair they'd finalized in the Keeper Selection portal months earlier.
+Note: `derived_from_lineage_id` was left `null` on all of these, same as the 2025 fix — confirmed by
+reading `src/lib/lineageHistory.ts` that keeper eligibility/round-escalation is computed purely by
+grouping `keeper_lineage` rows by `player_id` and sorting by season year, never by following
+`derived_from_lineage_id` links, so leaving it unset doesn't affect any future-season computation.
+
 **Season-record/standings feature added (2026-12-02).** After a Supabase auto-pause outage (see
 the keep-alive note above) was fixed, the user asked how next year's keeper selection works
 (explained: the existing `KeeperPortal`/`ManagerDashboard` mechanism gates on the season's own
@@ -569,6 +598,12 @@ CLAUDE.md note for anything non-trivial — the same standard already followed f
 historical-season seeding.
 
 ## Recent work (most recent first)
+- **Fixed 2026's missing keeper history** (see the 2026-12-02 dated note above): same gap as 2025's
+  (K-badge import step never ran for 2026's own import), same fix — re-pulled Yahoo's live
+  draftresults page, found 22 real keeper picks, flagged `is_keeper_pick`/`keeper_lineage.origin`
+  accordingly. Also found and documented that Keeper Selection (the planning portal) and Keeper
+  History (the actual record) are disconnected systems by design — finalizing a selection never
+  writes to draft/keeper tables.
 - **Auto-detects each season's Yahoo league key instead of requiring manual lookup** (2026-12-02):
   the per-season `yahoo_league_key` fix above still required the commissioner to find the key by
   hand (browser network-beacon scraping) for every season. Built `yahoo-resolve-league-key`, which
