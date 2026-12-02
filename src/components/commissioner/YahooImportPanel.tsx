@@ -66,19 +66,48 @@ export function YahooImportPanel({ league, season }: Props) {
   const [standingsLoading, setStandingsLoading] = useState(false);
   const [standingsError, setStandingsError] = useState<string | null>(null);
   const [standingsResults, setStandingsResults] = useState<StandingsResultRow[] | null>(null);
+  const [autoResolving, setAutoResolving] = useState(false);
+  const [autoResolveError, setAutoResolveError] = useState<string | null>(null);
 
   async function refreshConnectionStatus() {
     const { data } = await supabase.rpc('is_yahoo_connected', { p_league_id: league.id });
     setConnected(!!data);
+    return !!data;
+  }
+
+  // Looks up this season's Yahoo league_key automatically via the Yahoo API (game_key + league ID
+  // both change every season on Yahoo, even for the same continuing private league) instead of
+  // requiring the commissioner to find it by hand. Safe to call repeatedly — it only ever resolves
+  // the specific season passed in, never touches other seasons' keys.
+  async function autoResolveLeagueKey(targetSeason: Season) {
+    setAutoResolving(true);
+    setAutoResolveError(null);
+    const { data, error: fnError } = await supabase.functions.invoke('yahoo-resolve-league-key', {
+      body: { league_id: league.id, season_id: targetSeason.id, year: targetSeason.year, commit: true },
+    });
+    setAutoResolving(false);
+    if (fnError || (data && 'error' in data)) {
+      setAutoResolveError(
+        (data && 'error' in data && (data as { error: string }).error) ||
+          (fnError instanceof Error ? fnError.message : 'Could not auto-detect the Yahoo league key'),
+      );
+      return;
+    }
+    setYahooLeagueKey(data.league_key);
   }
 
   useEffect(() => {
-    refreshConnectionStatus();
     // Yahoo's league_key is season-specific (it embeds a season-specific game key), so re-sync it
     // whenever the selected season changes rather than relying on useState's one-time initializer
     // — the earlier per-league version of this field silently carried a stale key across seasons
     // and once overwrote a past season's standings with the current season's live data.
     setYahooLeagueKey(season?.yahoo_league_key ?? '');
+    setAutoResolveError(null);
+    refreshConnectionStatus().then((isConnected) => {
+      if (isConnected && season && !season.yahoo_league_key) {
+        autoResolveLeagueKey(season);
+      }
+    });
     if (season) {
       supabase
         .from('manager_seasons')
@@ -298,8 +327,13 @@ export function YahooImportPanel({ league, season }: Props) {
           <p>Connected to Yahoo.</p>
           <p>
             Yahoo's league key is season-specific (it changes every year) — this one applies only
-            to the <strong>{season.year}</strong> season currently selected on the Seasons tab.
+            to the <strong>{season.year}</strong> season currently selected on the Seasons tab. It's
+            looked up automatically from Yahoo; you only need to touch this field if auto-detect
+            fails (e.g. this season's Yahoo league hasn't been created yet, or isn't linked to this
+            Yahoo account).
           </p>
+          {autoResolving && <p>Looking up the Yahoo league key for {season.year}...</p>}
+          {autoResolveError && <p className="error">{autoResolveError}</p>}
           <div className="inline-form">
             <label htmlFor="yahoo-league-key">Yahoo league key for {season.year}</label>
             <input
@@ -308,6 +342,9 @@ export function YahooImportPanel({ league, season }: Props) {
               onChange={(e) => setYahooLeagueKey(e.target.value)}
               placeholder="e.g. 449.l.123456"
             />
+            <button onClick={() => autoResolveLeagueKey(season)} disabled={autoResolving}>
+              {autoResolving ? 'Detecting...' : 'Auto-detect'}
+            </button>
             <button onClick={saveLeagueKey} disabled={!yahooLeagueKey}>
               Save
             </button>

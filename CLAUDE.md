@@ -569,6 +569,15 @@ CLAUDE.md note for anything non-trivial — the same standard already followed f
 historical-season seeding.
 
 ## Recent work (most recent first)
+- **Auto-detects each season's Yahoo league key instead of requiring manual lookup** (2026-12-02):
+  the per-season `yahoo_league_key` fix above still required the commissioner to find the key by
+  hand (browser network-beacon scraping) for every season. Built `yahoo-resolve-league-key`, which
+  calls Yahoo's own `/users;use_login=1/games` (find the NFL game for the target year -> game_key)
+  then `/users;use_login=1/games;game_keys={game_key}/leagues` (match by league name -> league_key),
+  no scraping needed. `YahooImportPanel.tsx` now calls this automatically whenever a selected season
+  has no key yet, silently filling and saving it; a manual "Auto-detect" button covers retries (e.g.
+  before the season's Yahoo league exists yet, or an ambiguous multi-league match). Backfilled all
+  of 2017-2024 this way in one pass; all values matched the ones found manually for 2024/2025.
 - **Fixed a real data-corruption incident**: the Yahoo standings import overwrote 2025's final
   records with 2026's in-progress ones because the Yahoo league key was stored per-league instead
   of per-season (see the 2026-12-02 "Incident" note above). Moved `yahoo_league_key` onto
