@@ -30,6 +30,22 @@ interface ImportResultRow {
   message?: string;
 }
 
+interface StandingRow {
+  team_key: string;
+  name: string;
+  wins: number | null;
+  losses: number | null;
+  ties: number | null;
+  rank: number | null;
+  matched_manager_season_id: string | null;
+}
+
+interface StandingsResultRow {
+  team_name: string;
+  status: 'updated' | 'error';
+  message?: string;
+}
+
 function redirectUri() {
   return `${window.location.origin}${import.meta.env.BASE_URL}`;
 }
@@ -45,6 +61,11 @@ export function YahooImportPanel({ league, season }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importResults, setImportResults] = useState<ImportResultRow[] | null>(null);
+  const [standingsPreview, setStandingsPreview] = useState<StandingRow[] | null>(null);
+  const [standingsTeamResolutions, setStandingsTeamResolutions] = useState<Record<string, string>>({});
+  const [standingsLoading, setStandingsLoading] = useState(false);
+  const [standingsError, setStandingsError] = useState<string | null>(null);
+  const [standingsResults, setStandingsResults] = useState<StandingsResultRow[] | null>(null);
 
   async function refreshConnectionStatus() {
     const { data } = await supabase.rpc('is_yahoo_connected', { p_league_id: league.id });
@@ -190,6 +211,66 @@ export function YahooImportPanel({ league, season }: Props) {
     setPreview(null);
   }
 
+  async function fetchStandings() {
+    if (!season) return;
+    setStandingsError(null);
+    setStandingsResults(null);
+    setStandingsLoading(true);
+    const { data, error: fnError } = await supabase.functions.invoke('yahoo-standings-import', {
+      body: {
+        league_id: league.id,
+        season_id: season.id,
+        yahoo_league_key: yahooLeagueKey,
+        commit: false,
+      },
+    });
+    setStandingsLoading(false);
+    if (fnError || (data && 'error' in data)) {
+      setStandingsError(
+        (data && 'error' in data && (data as { error: string }).error) ||
+          (fnError instanceof Error ? fnError.message : 'Could not fetch standings from Yahoo'),
+      );
+      return;
+    }
+    setStandingsPreview(data.standings);
+    setStandingsTeamResolutions({});
+  }
+
+  const standingsUnresolved = standingsPreview?.filter((s) => !s.matched_manager_season_id) ?? [];
+  const standingsReadyToImport =
+    !!standingsPreview && standingsUnresolved.every((s) => standingsTeamResolutions[s.name]);
+
+  async function runStandingsImport() {
+    if (!standingsPreview || !season) return;
+    setStandingsError(null);
+    setStandingsLoading(true);
+    const { data, error: fnError } = await supabase.functions.invoke('yahoo-standings-import', {
+      body: {
+        league_id: league.id,
+        season_id: season.id,
+        yahoo_league_key: yahooLeagueKey,
+        commit: true,
+        team_resolutions: standingsTeamResolutions,
+      },
+    });
+    setStandingsLoading(false);
+    if (fnError || (data && 'error' in data)) {
+      setStandingsError(
+        (data && 'error' in data && (data as { error: string }).error) ||
+          (fnError instanceof Error ? fnError.message : 'Standings import failed'),
+      );
+      return;
+    }
+    setStandingsResults(data.results);
+    setStandingsPreview(null);
+  }
+
+  function record(s: StandingRow): string {
+    if (s.wins == null || s.losses == null) return '—';
+    const ties = s.ties ?? 0;
+    return ties > 0 ? `${s.wins}-${s.losses}-${ties}` : `${s.wins}-${s.losses}`;
+  }
+
   if (connected === null) return <p>Checking Yahoo connection...</p>;
 
   return (
@@ -222,6 +303,9 @@ export function YahooImportPanel({ league, season }: Props) {
             </button>
             <button onClick={fetchDraftResults} disabled={!yahooLeagueKey || loading}>
               {loading ? 'Fetching...' : 'Fetch Draft Results'}
+            </button>
+            <button onClick={fetchStandings} disabled={!yahooLeagueKey || standingsLoading}>
+              {standingsLoading ? 'Fetching...' : 'Fetch Standings'}
             </button>
           </div>
 
@@ -327,6 +411,75 @@ export function YahooImportPanel({ league, season }: Props) {
                   .map((r) => (
                     <li key={r.player_key}>
                       {r.player_key}: {r.message}
+                    </li>
+                  ))}
+              </ul>
+            </>
+          )}
+
+          {standingsError && <p className="error">{standingsError}</p>}
+
+          {standingsPreview && (
+            <>
+              <h3>Standings ({standingsPreview.length} teams)</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Yahoo team</th>
+                    <th>Record (W-L-T)</th>
+                    <th>Rank</th>
+                    <th>Manager</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {standingsPreview.map((s) => (
+                    <tr key={s.team_key}>
+                      <td>{s.name}</td>
+                      <td>{record(s)}</td>
+                      <td>{s.rank ?? '—'}</td>
+                      <td>
+                        {s.matched_manager_season_id ? (
+                          <span>Matched</span>
+                        ) : (
+                          <select
+                            value={standingsTeamResolutions[s.name] ?? ''}
+                            onChange={(e) =>
+                              setStandingsTeamResolutions((r) => ({ ...r, [s.name]: e.target.value }))
+                            }
+                          >
+                            <option value="">Select manager</option>
+                            {managerSeasons.map((ms) => (
+                              <option key={ms.id} value={ms.id}>
+                                {ms.team_name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <button onClick={runStandingsImport} disabled={!standingsReadyToImport || standingsLoading}>
+                {standingsLoading ? 'Importing...' : 'Import Standings'}
+              </button>
+              {!standingsReadyToImport && <p>Map every unmatched Yahoo team to a manager before importing.</p>}
+            </>
+          )}
+
+          {standingsResults && (
+            <>
+              <h3>Standings import results</h3>
+              <p>
+                {standingsResults.filter((r) => r.status === 'updated').length} updated,{' '}
+                {standingsResults.filter((r) => r.status === 'error').length} errors
+              </p>
+              <ul>
+                {standingsResults
+                  .filter((r) => r.status === 'error')
+                  .map((r) => (
+                    <li key={r.team_name}>
+                      {r.team_name}: {r.message}
                     </li>
                   ))}
               </ul>

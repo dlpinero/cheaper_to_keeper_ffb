@@ -297,7 +297,8 @@ export function ManagersPanel({ league, season }: Props) {
                     <span style={{ display: 'inline-flex', gap: '0.25rem', alignItems: 'center' }}>
                       <input
                         type="number"
-                        style={{ width: '3em' }}
+                        min="0"
+                        style={{ width: '3.5em' }}
                         placeholder="W"
                         defaultValue={ms.regular_season_wins ?? ''}
                         onBlur={(e) =>
@@ -307,7 +308,8 @@ export function ManagersPanel({ league, season }: Props) {
                       -
                       <input
                         type="number"
-                        style={{ width: '3em' }}
+                        min="0"
+                        style={{ width: '3.5em' }}
                         placeholder="L"
                         defaultValue={ms.regular_season_losses ?? ''}
                         onBlur={(e) =>
@@ -317,7 +319,8 @@ export function ManagersPanel({ league, season }: Props) {
                       -
                       <input
                         type="number"
-                        style={{ width: '3em' }}
+                        min="0"
+                        style={{ width: '3.5em' }}
                         placeholder="T"
                         defaultValue={ms.regular_season_ties ?? ''}
                         onBlur={(e) =>
@@ -333,6 +336,7 @@ export function ManagersPanel({ league, season }: Props) {
                   {ms ? (
                     <input
                       type="number"
+                      min="1"
                       style={{ width: '4em' }}
                       placeholder="e.g. 1"
                       defaultValue={ms.final_standing ?? ''}
