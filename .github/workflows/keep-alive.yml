@@ -1,0 +1,24 @@
+name: Keep Supabase project alive
+
+# Supabase free-tier projects auto-pause after 7 days with no API activity, which
+# takes down Auth too (login and password-reset emails both stop working until
+# someone manually resumes the project in the dashboard). Running twice a week
+# keeps the gap well under that threshold even if a run is skipped or delayed.
+on:
+  schedule:
+    - cron: '0 13 * * 1,4'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read-only request to Supabase REST API
+        # Hits the PostgREST root (returns the OpenAPI schema) rather than a real
+        # table — succeeds with just the anon key regardless of RLS policies, so
+        # this doesn't need to change if table permissions change later.
+        run: |
+          curl -sf \
+            -H "apikey: ${{ secrets.VITE_SUPABASE_ANON_KEY }}" \
+            "${{ secrets.VITE_SUPABASE_URL }}/rest/v1/" \
+            -o /dev/null
