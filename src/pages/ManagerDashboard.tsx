@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabaseClient';
 import { KeeperPortal } from '../components/manager/KeeperPortal';
 import { InjuryExemptionRequest } from '../components/manager/InjuryExemptionRequest';
 import { KeeperHistory } from '../components/manager/KeeperHistory';
+import { KeeperRules } from '../components/manager/KeeperRules';
 import type { ManagerSeason, Season } from '../types/database';
 
 interface Props {
@@ -65,6 +66,8 @@ export function ManagerDashboard({ onSwitchToCommissioner }: Props = {}) {
           <button onClick={() => signOut()}>Sign out</button>
         </div>
       </header>
+
+      <KeeperRules />
 
       {loading ? (
         <p>Loading...</p>
