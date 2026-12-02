@@ -19,7 +19,7 @@ export function KeeperRules() {
         </li>
         <li>
           <strong>Injury exemption:</strong> a player who missed 8 or more games to injury during
-          the season qualifies. An approved exemption freezes that player's round for this keeper
+          the season (weeks 1-14) qualifies. An approved exemption freezes that player's round for this keeper
           year only — normal escalation (below) picks back up the following year from that same
           frozen round.
         </li>
