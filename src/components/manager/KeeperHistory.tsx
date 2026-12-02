@@ -62,11 +62,13 @@ export function KeeperHistory({ manager }: Props) {
 
   async function loadSeasons() {
     setSeasonsLoading(true);
+    // Exclude 'setup' (no real season yet) and 'keepers_open' (keeper selection for that season
+    // is still in progress, so its draft_picks/keeper_lineage keeper flags aren't final yet).
     const { data } = await supabase
       .from('seasons')
       .select('*')
       .eq('league_id', manager.league_id)
-      .neq('status', 'setup')
+      .not('status', 'in', '(setup,keepers_open)')
       .order('year', { ascending: false });
     const list = data ?? [];
     setSeasons(list);
