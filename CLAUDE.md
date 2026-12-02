@@ -436,8 +436,23 @@ Verified post-seed: 2017 (155 picks, 5 empty draft slots skipped), 2018 (160), 2
 (160), 2021 (159, 1 empty), 2022 (160), 2023 (158, 2 empty), 2024 (160) — all with matching
 `keeper_lineage` row counts and exactly 10 `manager_seasons` each; 26 new managers inserted (36
 total for the league); 2025 (160/160/10 manager_seasons/0 keepers-flagged, since that season was
-seeded pre-K-badge-discovery and never revisited) and 2026 (untouched, still `setup`) confirmed
-unaffected by this operation.
+seeded pre-K-badge-discovery and never revisited — **fixed 2026-12-02, see below**) and 2026
+(untouched, still `setup`) confirmed unaffected by this operation.
+
+**2025 keeper history backfilled (2026-12-02)** — fixed the gap left by the above: 2025 had 0
+picks flagged as keepers because it was seeded before the K-badge method existed. Re-pulled
+`https://football.fantasysports.yahoo.com/2025/f1/434543/draftresults` live (same numeric league ID
+used for the original 2025 seed) and found the actual DOM marker is more reliable than the
+whitespace heuristic used for 2017-2024: a keeper pick's player cell contains
+`<span class="F-icon Fz-xs Cur-p" title="This player is a keeper."></span>` — exact, unambiguous,
+no whitespace-counting needed. Found 22 keeper picks (vs. 19 for 2024). Matched each to its existing
+`draft_picks` row by `(round, pick_in_round)` and cross-checked the player name matched before
+writing anything (0 mismatches, 0 already flagged); updated `is_keeper_pick = true` on those 22
+`draft_picks` rows and `origin` on the corresponding `keeper_lineage` rows (`kept_injury_exempt` for
+round ≤3, `kept_normal` otherwise) via one atomic multi-CTE `UPDATE` in the SQL editor. Verified via
+direct query (2025 now shows 22/22 keeper_picks/kept_lineage, matching the 2024 pattern) and
+visually in the Draft Picks tab (all 22 show "Yes" in the KEEPER? column). If 2017-2024 are ever
+re-verified, this DOM-marker method should be preferred over the double-space heuristic.
 
 **Franchise-linking (2026-09-28)** — team identity was previously tracked only by
 `manager_id` + `team_name`, both of which drift year to year (renamed teams, and sometimes the
@@ -474,6 +489,16 @@ CLAUDE.md note for anything non-trivial — the same standard already followed f
 historical-season seeding.
 
 ## Recent work (most recent first)
+- **Fixed 2025's missing keeper history** (see the 2026-12-02 dated note above): 2025 had 0 picks
+  flagged as keepers since it predated the K-badge detection method. Backfilled all 22 real keeper
+  picks from a live re-pull of Yahoo's draft-results page, using a more reliable DOM-marker method
+  than the original whitespace heuristic.
+- **Added a scheduled keep-alive GitHub Actions workflow** (`.github/workflows/keep-alive.yml`,
+  `4d1ef34`): the Supabase project had auto-paused after ~9 days of inactivity, which took down
+  Auth too (login and password-reset emails both silently stopped working with no error shown).
+  The workflow pings the Supabase REST API root twice a week (Mon/Thu) to keep the project counted
+  as active and prevent this from recurring — free, no new accounts, reuses the existing
+  `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` repo secrets.
 - **The real 2026 draft is committed and live** (see the 2026-11-23 "COMMITTED" note in Status
   above): fixed a second real bug (Yahoo caps batched player-metadata requests at 25, found by
   noticing 136/160 picks wrongly showed "(unknown player)" — chunking the request fixed it, leaving
