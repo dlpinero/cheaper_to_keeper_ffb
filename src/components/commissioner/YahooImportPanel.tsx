@@ -52,7 +52,7 @@ function redirectUri() {
 
 export function YahooImportPanel({ league, season }: Props) {
   const [connected, setConnected] = useState<boolean | null>(null);
-  const [yahooLeagueKey, setYahooLeagueKey] = useState(league.yahoo_league_key ?? '');
+  const [yahooLeagueKey, setYahooLeagueKey] = useState(season?.yahoo_league_key ?? '');
   const [managerSeasons, setManagerSeasons] = useState<ManagerSeason[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
   const [preview, setPreview] = useState<{ teams: PreviewTeam[]; picks: PreviewPick[] } | null>(null);
@@ -74,6 +74,11 @@ export function YahooImportPanel({ league, season }: Props) {
 
   useEffect(() => {
     refreshConnectionStatus();
+    // Yahoo's league_key is season-specific (it embeds a season-specific game key), so re-sync it
+    // whenever the selected season changes rather than relying on useState's one-time initializer
+    // — the earlier per-league version of this field silently carried a stale key across seasons
+    // and once overwrote a past season's standings with the current season's live data.
+    setYahooLeagueKey(season?.yahoo_league_key ?? '');
     if (season) {
       supabase
         .from('manager_seasons')
@@ -142,11 +147,12 @@ export function YahooImportPanel({ league, season }: Props) {
   }
 
   async function saveLeagueKey() {
+    if (!season) return;
     setError(null);
     const { error: updateErr } = await supabase
-      .from('leagues')
+      .from('seasons')
       .update({ yahoo_league_key: yahooLeagueKey })
-      .eq('id', league.id);
+      .eq('id', season.id);
     if (updateErr) setError(updateErr.message);
   }
 
@@ -290,8 +296,12 @@ export function YahooImportPanel({ league, season }: Props) {
       {connected && season && (
         <>
           <p>Connected to Yahoo.</p>
+          <p>
+            Yahoo's league key is season-specific (it changes every year) — this one applies only
+            to the <strong>{season.year}</strong> season currently selected on the Seasons tab.
+          </p>
           <div className="inline-form">
-            <label htmlFor="yahoo-league-key">Yahoo league key</label>
+            <label htmlFor="yahoo-league-key">Yahoo league key for {season.year}</label>
             <input
               id="yahoo-league-key"
               value={yahooLeagueKey}

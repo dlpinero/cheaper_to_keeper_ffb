@@ -499,6 +499,41 @@ across two nesting levels is error-prone; the reliable fix was writing the exact
 a local file first, then letting `JSON.stringify()` in Node produce a correctly-escaped JS string
 literal to paste into Monaco, rather than hand-escaping it.
 
+**Incident: Yahoo standings import overwrote 2025 with 2026's live data (2026-12-02), fixed by
+making the Yahoo league key season-scoped.** Right after the standings-import feature above
+shipped, the user ran "Fetch Standings" → "Import Standings" while the Seasons tab had 2025
+selected, and it silently wrote the **current, in-progress 2026** season's win/loss/rank onto
+2025's `manager_seasons` rows instead. Root cause: `yahoo_league_key` was stored once per
+*league* (`leagues.yahoo_league_key`), reused for every season, and the panel's `yahooLeagueKey`
+state only read it once via `useState`'s initializer — switching the selected season never
+re-synced it, so whatever key was last saved (2026's) silently applied to a standings fetch
+`season_id`'d to 2025. Of the 10 teams, the 4 whose team names happened to be identical in both
+years (e.g. "Pretty Kevin", "Louhova") auto-matched and got silently overwritten; the other 6 had
+changed names and showed as unresolved in the preview's team-resolution dropdown, and were mapped
+by the user onto the wrong (2025) manager_seasons rows without either of us realizing the dropdown
+was for a completely different year's data.
+
+**Fixed at the schema level**, not just in the UI: migration `0011_season_yahoo_league_key.sql`
+moves `yahoo_league_key` onto `seasons` (nullable, backfilled onto whichever season was most
+recently non-`setup` — picked up 2026's existing key automatically). `YahooImportPanel.tsx` now
+reads/writes `season.yahoo_league_key` instead of `league.yahoo_league_key`, re-synced in the
+existing `useEffect([league.id, season?.id])` whenever the selected season changes (not just once
+at mount), and the panel now visibly labels the field "Yahoo league key for {season.year}" with an
+explanatory note that the key is season-specific. `leagues.yahoo_league_key` is no longer read or
+written anywhere in the app (column left in place, unused, rather than dropped — no code depends
+on removing it and a drop adds migration risk for zero benefit).
+
+**Data recovery**: found 2025's real Yahoo league_key (`461.l.434543`) via the same
+`yGameID`/`yFantasyLeagueID` analytics-beacon method used for 2026's key — game key `461` for the
+2025 NFL season, confirmed via a fresh `network_requests` capture on
+`.../2025/f1/434543/draftresults`. Re-ran the (now-correct) standings import against 2025 in
+preview mode first (9 of 10 teams auto-matched by name; "Joshin' Around with Jeanty" needed a
+manual `team_resolutions` entry since Yahoo's current export uses a curly apostrophe `'` where our
+stored `team_name` uses a straight one `'`), verified the win/loss totals summed to 14 games (a
+real completed regular season) rather than 12 (matching 2026's in-progress week), then committed.
+Verified via direct SQL: all 10 2025 rows now show real final records/standings, matching no
+contamination from 2026's data.
+
 **Franchise-linking (2026-09-28)** — team identity was previously tracked only by
 `manager_id` + `team_name`, both of which drift year to year (renamed teams, and sometimes the
 seat changes hands to a different real person entirely). Added a `franchises` table (a persistent
@@ -534,6 +569,11 @@ CLAUDE.md note for anything non-trivial — the same standard already followed f
 historical-season seeding.
 
 ## Recent work (most recent first)
+- **Fixed a real data-corruption incident**: the Yahoo standings import overwrote 2025's final
+  records with 2026's in-progress ones because the Yahoo league key was stored per-league instead
+  of per-season (see the 2026-12-02 "Incident" note above). Moved `yahoo_league_key` onto
+  `seasons` (migration `0011`), fixed the UI to re-sync it per selected season, and recovered the
+  real 2025 data from Yahoo.
 - **Added season-record/standings tracking + Yahoo auto-import** (see the 2026-12-02 dated note
   above): regular-season W-L-T (through week 14) and final playoff standing, shown next to the
   viewer's own team's year tab. Built `yahoo-standings-import` and confirmed it against the live

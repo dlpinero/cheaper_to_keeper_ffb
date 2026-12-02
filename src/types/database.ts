@@ -36,6 +36,7 @@ export type Season = {
   year: number;
   status: SeasonStatus;
   consolation_champion_manager_season_id: string | null;
+  yahoo_league_key: string | null;
   created_at: string;
 };
 
