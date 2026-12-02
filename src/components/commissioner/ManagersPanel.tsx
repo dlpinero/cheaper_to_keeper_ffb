@@ -163,6 +163,30 @@ export function ManagersPanel({ league, season }: Props) {
     load();
   }
 
+  // Regular-season record (weeks 1-14) and final playoff standing — independent fields since
+  // the record is known once week 14 ends but the standing only once the playoffs finish.
+  async function updateSeasonResult(
+    managerSeason: ManagerSeason,
+    patch: Partial<
+      Pick<ManagerSeason, 'regular_season_wins' | 'regular_season_losses' | 'regular_season_ties' | 'final_standing'>
+    >,
+  ) {
+    setError(null);
+    const { error: updateErr } = await supabase
+      .from('manager_seasons')
+      .update(patch)
+      .eq('id', managerSeason.id);
+    if (updateErr) {
+      setError(updateErr.message);
+      return;
+    }
+    load();
+  }
+
+  function numberOrNull(value: string): number | null {
+    return value === '' ? null : Number(value);
+  }
+
   function startSetPassword(managerId: string) {
     setPasswordManagerId(managerId);
     setNewPassword('');
@@ -223,6 +247,8 @@ export function ManagersPanel({ league, season }: Props) {
             <th>Email</th>
             <th>Team name (Current)</th>
             <th>Franchise</th>
+            <th>Record (W-L-T)</th>
+            <th>Finish</th>
             <th>In this season</th>
             <th>Password</th>
           </tr>
@@ -262,6 +288,56 @@ export function ManagersPanel({ league, season }: Props) {
                         Split off
                       </button>
                     </>
+                  ) : (
+                    '—'
+                  )}
+                </td>
+                <td>
+                  {ms ? (
+                    <span style={{ display: 'inline-flex', gap: '0.25rem', alignItems: 'center' }}>
+                      <input
+                        type="number"
+                        style={{ width: '3em' }}
+                        placeholder="W"
+                        defaultValue={ms.regular_season_wins ?? ''}
+                        onBlur={(e) =>
+                          updateSeasonResult(ms, { regular_season_wins: numberOrNull(e.target.value) })
+                        }
+                      />
+                      -
+                      <input
+                        type="number"
+                        style={{ width: '3em' }}
+                        placeholder="L"
+                        defaultValue={ms.regular_season_losses ?? ''}
+                        onBlur={(e) =>
+                          updateSeasonResult(ms, { regular_season_losses: numberOrNull(e.target.value) })
+                        }
+                      />
+                      -
+                      <input
+                        type="number"
+                        style={{ width: '3em' }}
+                        placeholder="T"
+                        defaultValue={ms.regular_season_ties ?? ''}
+                        onBlur={(e) =>
+                          updateSeasonResult(ms, { regular_season_ties: numberOrNull(e.target.value) })
+                        }
+                      />
+                    </span>
+                  ) : (
+                    '—'
+                  )}
+                </td>
+                <td>
+                  {ms ? (
+                    <input
+                      type="number"
+                      style={{ width: '4em' }}
+                      placeholder="e.g. 1"
+                      defaultValue={ms.final_standing ?? ''}
+                      onBlur={(e) => updateSeasonResult(ms, { final_standing: numberOrNull(e.target.value) })}
+                    />
                   ) : (
                     '—'
                   )}

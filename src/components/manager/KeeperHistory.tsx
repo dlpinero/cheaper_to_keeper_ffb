@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { CollapsibleSection } from '../CollapsibleSection';
-import type { Manager, Season } from '../../types/database';
+import type { Manager, ManagerSeason, Season } from '../../types/database';
 
 interface Props {
   manager: Manager;
@@ -14,6 +14,37 @@ interface KeeperRow {
   round: number;
 }
 
+// 1st, 2nd, 3rd, 4th, 11th, 21st, ...
+function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+function resultLabel(ms: ManagerSeason | undefined): string {
+  if (!ms) return '';
+  const parts: string[] = [];
+  if (ms.regular_season_wins != null && ms.regular_season_losses != null) {
+    const ties = ms.regular_season_ties ?? 0;
+    parts.push(
+      ties > 0
+        ? `${ms.regular_season_wins}-${ms.regular_season_losses}-${ties}`
+        : `${ms.regular_season_wins}-${ms.regular_season_losses}`,
+    );
+  }
+  if (ms.final_standing != null) parts.push(ordinal(ms.final_standing));
+  return parts.length > 0 ? ` (${parts.join(', ')})` : '';
+}
+
 export function KeeperHistory({ manager }: Props) {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null);
@@ -21,6 +52,7 @@ export function KeeperHistory({ manager }: Props) {
   const [seasonsLoading, setSeasonsLoading] = useState(true);
   const [rowsLoading, setRowsLoading] = useState(false);
   const [ownFranchiseId, setOwnFranchiseId] = useState<string | null>(null);
+  const [ownResultsBySeasonId, setOwnResultsBySeasonId] = useState<Map<string, ManagerSeason>>(new Map());
 
   useEffect(() => {
     loadSeasons();
@@ -53,7 +85,18 @@ export function KeeperHistory({ manager }: Props) {
       .eq('manager_id', manager.id)
       .not('franchise_id', 'is', null)
       .limit(1);
-    setOwnFranchiseId(data?.[0]?.franchise_id ?? null);
+    const franchiseId = data?.[0]?.franchise_id ?? null;
+    setOwnFranchiseId(franchiseId);
+
+    if (franchiseId) {
+      const { data: ownSeasons } = await supabase
+        .from('manager_seasons')
+        .select('*')
+        .eq('franchise_id', franchiseId);
+      setOwnResultsBySeasonId(new Map((ownSeasons ?? []).map((ms) => [ms.season_id, ms])));
+    } else {
+      setOwnResultsBySeasonId(new Map());
+    }
   }
 
   useEffect(() => {
@@ -114,6 +157,7 @@ export function KeeperHistory({ manager }: Props) {
                 onClick={() => setSelectedSeasonId(s.id)}
               >
                 {s.year}
+                {resultLabel(ownResultsBySeasonId.get(s.id))}
               </button>
             ))}
           </nav>

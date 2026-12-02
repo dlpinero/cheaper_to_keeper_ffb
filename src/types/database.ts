@@ -59,6 +59,10 @@ export type ManagerSeason = {
   joined_at: string;
   left_at: string | null;
   franchise_id: string | null;
+  regular_season_wins: number | null;
+  regular_season_losses: number | null;
+  regular_season_ties: number | null;
+  final_standing: number | null;
 };
 
 // A persistent competitive seat in the league, independent of team name and manager —
