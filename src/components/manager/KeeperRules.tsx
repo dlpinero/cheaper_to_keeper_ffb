@@ -32,10 +32,7 @@ export function KeeperRules() {
           </ul>
         </li>
         <li>
-          <strong>Rounds 1-3 are exempt from normal keeper status.</strong> A player whose slot is
-          round 1, 2, or 3 — whether from the original draft, a prior injury-exemption keep, or
-          escalation landing there — can only be kept by re-qualifying for the injury exemption
-          that same year. This is never a one-time unlock; it's checked fresh every single year.
+          A player drafted in round 1, 2, or 3 needs the injury exemption to be keeper eligible.
         </li>
         <li>
           <strong>Undrafted players:</strong> if you kept a player who went undrafted, next year's
