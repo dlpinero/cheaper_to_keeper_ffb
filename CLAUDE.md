@@ -651,8 +651,12 @@ transfer needs no `keeper_lineage` write at all, and the table's `unique(season_
 constraint (which would otherwise conflict with the sibling `fantasy_football_keeper_sheets`
 project's "insert a new append-only row per trade" approach) is a non-issue here.
 Removed the now-superseded `diagnostic_path` passthrough from `yahoo-draft-import/index.ts`.
-**Not yet run against the real 2026 league** — the season isn't playoffs-complete yet; this is
-built and verified (`tsc`/`eslint`/tests/build all clean) but un-exercised against live data.
+Both functions deployed via CLI with a short-lived, scoped access token (Project settings
+read-only, Edge Functions read-and-write, this one project only) — unlike the 2026-11-16/12-02
+deploys, CLI token generation wasn't blocked this time, so no dashboard-editor paste workaround
+was needed; the token was revoked immediately after both deploys succeeded. **Not yet run against
+the real 2026 league** — the season isn't playoffs-complete yet; this is built, deployed, and
+verified (`tsc`/`eslint`/tests/build all clean) but un-exercised against live data.
 
 ## Recent work (most recent first)
 - **Fixed 2026's missing keeper history** (see the 2026-12-02 dated note above): same gap as 2025's
