@@ -128,6 +128,20 @@ export function PlayoffsReconciliationPanel({ league, season }: Props) {
 
   if (!season) return <p>Select a season on the Seasons tab first.</p>;
 
+  if (season.status !== 'playoffs_complete') {
+    return (
+      <section>
+        <h2>Playoffs Reconciliation — {season.year}</h2>
+        <p>
+          This season is currently <strong>{season.status}</strong>. Playoffs Reconciliation only
+          becomes available once the Seasons tab marks it <strong>playoffs_complete</strong> — the
+          week-14/week-17 roster snapshots and the transaction log it reads only mean what the
+          keeper-continuity rule expects once the season has actually finished.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section>
       <h2>Playoffs Reconciliation — {season.year}</h2>
