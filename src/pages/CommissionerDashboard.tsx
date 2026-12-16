@@ -10,6 +10,7 @@ import { InjuryClaimsPanel } from '../components/commissioner/InjuryClaimsPanel'
 import { KeeperLineagePreview } from '../components/commissioner/KeeperLineagePreview';
 import { OverridesPanel } from '../components/commissioner/OverridesPanel';
 import { YahooImportPanel } from '../components/commissioner/YahooImportPanel';
+import { PlayoffsReconciliationPanel } from '../components/commissioner/PlayoffsReconciliationPanel';
 import type { League, Season } from '../types/database';
 
 const TABS = [
@@ -21,6 +22,7 @@ const TABS = [
   'Keeper Preview',
   'Overrides',
   'Yahoo Import',
+  'Playoffs Reconciliation',
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -87,9 +89,14 @@ export function CommissionerDashboard({ onSwitchToManager }: Props) {
           )}
           {tab === 'Overrides' && activeSeason && <OverridesPanel season={activeSeason} />}
           {tab === 'Yahoo Import' && <YahooImportPanel league={league} season={activeSeason} />}
-          {tab !== 'Seasons' && tab !== 'Players' && tab !== 'Yahoo Import' && !activeSeason && (
-            <p>Select a season on the Seasons tab first.</p>
+          {tab === 'Playoffs Reconciliation' && (
+            <PlayoffsReconciliationPanel league={league} season={activeSeason} />
           )}
+          {tab !== 'Seasons' &&
+            tab !== 'Players' &&
+            tab !== 'Yahoo Import' &&
+            tab !== 'Playoffs Reconciliation' &&
+            !activeSeason && <p>Select a season on the Seasons tab first.</p>}
         </>
       )}
     </div>
